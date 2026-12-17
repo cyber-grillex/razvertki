@@ -96,3 +96,9 @@ h3 { margin: 22px 0 10px; }
 .modal p { font-size: 17px; line-height: 1.4; margin: 0 0 14px; }
 .two { display: flex; gap: 10px; }
 .two .btn { margin-top: 0; }
+
+.qimg { display: block; width: 100%; height: auto; margin-top: 10px; border-radius: 10px; background: #fff; padding: 8px; }
+.opts.letters { flex-direction: row; }
+.opts.letters .opt { flex: 1; justify-content: center; padding: 14px 0; }
+.opts.letters .letter { width: 36px; height: 36px; font-size: 17px; }
+.row.sub { padding: 12px 16px 12px 24px; }

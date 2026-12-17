@@ -3,7 +3,6 @@
 
 const SECTIONS = {
   math:  { name: 'Математика', icon: '🧮' },
-  geom:  { name: 'Геометрия',  icon: '📐' },
   logic: { name: 'Логика (IQ)', icon: '🧩' },
 };
 const LETTERS = ['A', 'B', 'C', 'D', 'E'];
@@ -16,13 +15,16 @@ const app = document.getElementById('app');
 
 /* ---------- хранение ---------- */
 function emptyData() {
-  return { stats: { math: [0, 0], geom: [0, 0], logic: [0, 0] }, history: [], mistakes: [], days: [] };
+  return { stats: { math: [0, 0], logic: [0, 0] }, history: [], mistakes: [], days: [] };
 }
 let data = load();
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY));
-    return d && d.stats ? d : emptyData();
+    if (!d || !d.stats) return emptyData();
+    for (const k in SECTIONS) if (!d.stats[k]) d.stats[k] = [0, 0]; // перенос данных со старой версии
+    delete d.stats.geom;
+    return d;
   } catch (e) { return emptyData(); }
 }
 function save() {
@@ -110,19 +112,23 @@ const screens = {
   },
 
   sections() {
-    render(header('Разделы') + `<div class="list">` +
-      Object.entries(SECTIONS).map(([k, s]) => {
-        const st = data.stats[k], n = TASKS.filter(t => t.sec === k).length;
-        return `<button class="row" data-go="practice" data-arg="${k}">
-          <span class="ico">${s.icon}</span>
-          <span class="grow"><b>${s.name}</b><small>${n} задач · решено верно ${pct(st[0], st[1])}%</small></span>
-          <span class="chev">›</span></button>`;
-      }).join('') + `</div>`);
+    render(header('Разделы') + Object.entries(SECTIONS).map(([k, s]) => {
+      const st = data.stats[k], list = TASKS.filter(t => t.sec === k);
+      const topics = [...new Set(list.map(t => t.topic))];
+      return `<h3>${s.icon} ${s.name}</h3><div class="list">
+        <button class="row" data-go="practice" data-arg="${k}">
+          <span class="grow"><b>Все задачи раздела</b><small>${list.length} задач · решено верно ${pct(st[0], st[1])}%</small></span>
+          <span class="chev">›</span></button>` +
+        topics.map(tp => `<button class="row sub" data-go="practice" data-arg="${k}|${esc(tp)}">
+          <span class="grow">${esc(tp)}<small>${list.filter(t => t.topic === tp).length} задач</small></span>
+          <span class="chev">›</span></button>`).join('') + `</div>`;
+    }).join('') + `<p class="hint">Геометрии пока нет: задачи по ней ещё не добавлены в базу.</p>`);
   },
 
-  practice(sec) {
-    const pool = shuffle(TASKS.filter(t => t.sec === sec));
-    session = { mode: 'practice', list: pool, i: 0, right: 0, back: 'sections', title: SECTIONS[sec].name };
+  practice(arg) {
+    const [sec, topic] = arg.split('|');
+    const pool = shuffle(TASKS.filter(t => t.sec === sec && (!topic || t.topic === topic)));
+    session = { mode: 'practice', list: pool, i: 0, right: 0, back: 'sections', title: topic || SECTIONS[sec].name };
     showTask();
   },
 
@@ -133,7 +139,7 @@ const screens = {
       return;
     }
     render(header('Мои ошибки') + `<p class="hint">Реши задачу верно — и она исчезнет из списка.</p><div class="list">` +
-      list.map(t => `<div class="row static"><span class="ico">${SECTIONS[t.sec].icon}</span><span class="grow">${esc(t.q)}</span></div>`).join('') +
+      list.map(t => `<div class="row static"><span class="ico">${SECTIONS[t.sec].icon}</span><span class="grow">${t.q ? esc(t.q) : esc(t.topic)}</span></div>`).join('') +
       `</div><button class="btn" data-go="mistakesRun">Перерешать ${list.length} ${plural(list.length, 'задачу', 'задачи', 'задач')}</button>`);
   },
 
@@ -179,15 +185,15 @@ function showTask() {
   const s = session;
   if (s.i >= s.list.length) return finish();
   const t = s.list[s.i];
-  s.order = shuffle([0, 1, 2, 3, 4]);
+  s.order = t.img ? [0, 1, 2, 3, 4] : shuffle([0, 1, 2, 3, 4]); // в задачах-картинках варианты подписаны на самой картинке
   s.answered = false;
   const top = s.mode === 'test'
     ? `<div class="testbar"><span>Задача ${s.i + 1} / ${s.list.length}</span><span id="timer" class="timer">${fmtTime(s.left)}</span></div>`
     : `<div class="testbar"><span>${s.i + 1} / ${s.list.length}</span><span>✅ ${s.right}</span></div>`;
   render(header(s.title, s.mode === 'test' ? 'quitTest' : s.back) + top + `
-    <div class="card task"><span class="tag">${SECTIONS[t.sec].icon} ${SECTIONS[t.sec].name}</span><p class="q">${esc(t.q)}</p></div>
-    <div class="opts">${s.order.map((oi, k) =>
-      `<button class="opt" data-k="${k}"><span class="letter">${LETTERS[k]}</span>${esc(t.o[oi])}</button>`).join('')}</div>
+    <div class="card task"><span class="tag">${SECTIONS[t.sec].icon} ${esc(t.topic || SECTIONS[t.sec].name)}</span>${body(t)}</div>
+    <div class="opts ${t.img ? 'letters' : ''}">${s.order.map((oi, k) =>
+      `<button class="opt" data-k="${k}"><span class="letter">${LETTERS[k]}</span>${t.img ? '' : esc(t.o[oi])}</button>`).join('')}</div>
     <div id="after"></div>`);
   app.querySelectorAll('.opt').forEach(b => b.onclick = () => answer(+b.dataset.k));
 }
@@ -200,7 +206,7 @@ function answer(k) {
   if (ok) s.right++;
   if (s.mode === 'test') {
     record(t, ok);
-    s.results.push({ t, ok, chosen: t.o[s.order[k]] });
+    s.results.push({ t, ok, chosen: optText(t, s.order[k]) });
     s.i++; showTask();
     return;
   }
@@ -213,7 +219,7 @@ function answer(k) {
   });
   if (!ok) btns[k].classList.add('wrong');
   document.getElementById('after').innerHTML = `
-    <div class="card expl ${ok ? 'good' : 'bad'}"><b>${ok ? 'Верно! 🔥' : 'Неверно 😬'}</b><p>${esc(t.e)}</p></div>
+    <div class="card expl ${ok ? 'good' : 'bad'}"><b>${ok ? 'Верно! 🔥' : 'Неверно 😬'}</b><p>${explain(t)}</p></div>
     <button class="btn" id="next">${s.i + 1 < s.list.length ? 'Дальше' : 'Завершить'}</button>`;
   document.getElementById('next').onclick = () => { s.i++; showTask(); };
 }
@@ -223,6 +229,16 @@ function finish() {
   if (s.mode === 'test') return testResults();
   render(header(s.title, s.back) + `<div class="empty">🏁<p>Готово! Верно <b>${s.right} из ${s.list.length}</b> (${pct(s.right, s.list.length)}%).</p></div>
     <button class="btn" data-go="${s.back}">Ок</button>`);
+}
+
+// условие задачи: текст или картинка из сборника
+function body(t) {
+  return t.img ? `<img class="qimg" src="${t.img}" alt="Условие задачи" loading="lazy">` : `<p class="q">${esc(t.q)}</p>`;
+}
+function optText(t, i) { return t.img ? LETTERS[i] : t.o[i]; }
+function explain(t) {
+  if (t.e) return esc(t.e);
+  return `Правильный ответ: <b>${LETTERS[t.a]}</b> (по ключу сборника).`;
 }
 
 /* ---------- тест на время ---------- */
@@ -266,8 +282,8 @@ function testResults() {
     <div class="hero small"><div class="ring" style="--p:${pct(s.right, s.list.length)}"><b>${s.right}/${s.list.length}</b><small>${pct(s.right, s.list.length)}%</small></div>
     <p>Время: ${fmtTime(used)}</p></div>
     ${wrong.length ? `<h3>Ошибки (${wrong.length})</h3><div class="list">` + wrong.map(x => `
-      <div class="card expl bad"><p class="q">${esc(x.t.q)}</p>
-      <small>Твой ответ: ${esc(x.chosen)} · Верно: <b>${esc(x.t.o[x.t.a])}</b></small><p>${esc(x.t.e)}</p></div>`).join('') + `</div>`
+      <div class="card expl bad">${body(x.t)}
+      <small>Твой ответ: ${esc(x.chosen)} · Верно: <b>${esc(optText(x.t, x.t.a))}</b></small>${x.t.e ? `<p>${esc(x.t.e)}</p>` : ''}</div>`).join('') + `</div>`
       : `<div class="empty">🏆<p>Без единой ошибки!</p></div>`}
     <button class="btn" data-go="home">На главную</button>`);
 }
@@ -308,5 +324,16 @@ async function init() {
 init();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.EMBEDDED_TASKS) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(preloadImages).catch(() => {});
+}
+
+// один раз в фоне скачиваем все картинки задач, чтобы потом всё работало без интернета
+async function preloadImages() {
+  try { if (localStorage.getItem(KEY + '-img') === 'v2') return; } catch (e) { return; }
+  while (!TASKS.length) await new Promise(r => setTimeout(r, 500));
+  const urls = TASKS.filter(t => t.img).map(t => t.img);
+  for (let i = 0; i < urls.length; i += 6) {
+    await Promise.all(urls.slice(i, i + 6).map(u => fetch(u).catch(() => {})));
+  }
+  try { localStorage.setItem(KEY + '-img', 'v2'); } catch (e) {}
 }
